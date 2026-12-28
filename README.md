@@ -49,8 +49,9 @@ OrangeFox recovery fragment, verifies the firmware input, checks the ramdisk
 address gap against the matching `init_boot.img`, and repacks the final image
 into `out/OrangeFox-dew-OS4.0.8.0-XBNMIXM-vendor_boot.img`.
 
-Pushes to the `ofox-hos4` branch run the GitHub Actions build. It syncs the
-pinned source manifest, downloads the stock images bundle, verifies the
+Pushes to the `ofox-hos4` branch run the GitHub Actions build. A quick
+validation job checks the device tree and build helpers first. The build syncs
+the pinned source manifest, downloads the stock images bundle, verifies the
 `init_boot.img` and `vendor_boot.img` hashes, and uploads the repacked image as
 a workflow artifact.
 
