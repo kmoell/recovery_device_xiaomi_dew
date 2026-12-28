@@ -1,92 +1,95 @@
-name: Build TWRP
+name: Build OrangeFox HyperOS 4
 
 on:
+  push:
+    branches: [ofox-hos4]
+  pull_request:
+    branches: [ofox-hos4]
   workflow_dispatch:
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+permissions:
+  contents: read
 
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
     steps:
-      - name: Checkout Device Tree
+      - name: Checkout device tree
         uses: actions/checkout@v4
 
-      - name: Free Disk Space
+      - name: Validate build helpers and device configuration
         run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo apt-get clean
-          sudo docker system prune -af || true
+          bash -n scripts/build-orangefox.sh
+          python3 -m py_compile scripts/repack-vendor-boot.py scripts/download-os4-images.py
+          python3 scripts/repack-vendor-boot.py --help
+          python3 scripts/download-os4-images.py --help
+          grep -q 'fox_dew.mk' device.mk
+          grep -q 'metadata.*f2fs' recovery/root/system/etc/recovery.fstab
+          grep -q 'android_arch_task_struct_size=1024' README.md
+          git diff --check
 
-      - name: Install Dependencies
+  build:
+    needs: validate
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    env:
+      JOBS: 2
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            git-core gnupg flex bison build-essential zip curl \
-            zlib1g-dev gcc-multilib g++-multilib libc6-dev-i386 \
-            lib32z1-dev libxml2-utils xsltproc unzip \
-            python3 rsync bc gperf libssl-dev \
-            libncurses5-dev libncursesw5-dev \
-            lz4 cpio
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git git-core gnupg gperf imagemagick libc6-dev-i386 lib32ncurses5-dev \
+            lib32readline-dev lib32z1-dev liblz4-tool libncurses5-dev libsdl1.2-dev \
+            libssl-dev libxml2-utils \
+            lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev \
+            openjdk-17-jdk python3 python-is-python3
 
-      - name: Install repo
+      - name: Install repo tool
         run: |
-          mkdir -p ~/.local/bin
-          curl -L https://storage.googleapis.com/git-repo-downloads/repo -o ~/.local/bin/repo
-          chmod +x ~/.local/bin/repo
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          install -d "$HOME/.local/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/.local/bin/repo"
+          chmod +x "$HOME/.local/bin/repo"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Initialize TWRP Source
+      - name: Sync pinned OrangeFox 14.1 source
         run: |
-          mkdir -p /tmp/twrp
-          cd /tmp/twrp
-          repo init -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b twrp-14.1
-          repo sync -c --no-clone-bundle --no-tags -j2
-
-      - name: Copy Device Tree
-        run: |
-          mkdir -p /tmp/twrp/device/xiaomi/dew
-          rsync -a \
-            --exclude=.git \
-            --exclude=.github \
-            ./ /tmp/twrp/device/xiaomi/dew/
-
-      - name: Remove vendorsetup.sh
-        run: |
-          rm -f /tmp/twrp/device/xiaomi/dew/vendorsetup.sh || true
-
-      - name: Build Recovery
-        run: |
-          cd /tmp/twrp
-          # The minimal manifest removes asuite, but envsetup still lists its completion.
+          mkdir -p "$RUNNER_TEMP/fox_14.1"
+          cd "$RUNNER_TEMP/fox_14.1"
+          repo init -u https://github.com/0xra0/Dew_Recovery.git -b 83de357731606fd86936d0a6fbafc9b1af91aa40 -m manifest/source-manifest.xml
+          diff -u \
+            <(sed 's/[[:space:]]*$//' "$GITHUB_WORKSPACE/manifest/source-manifest.xml") \
+            <(sed 's/[[:space:]]*$//' "$RUNNER_TEMP/fox_14.1/.repo/manifests/manifest/source-manifest.xml")
+          repo sync -c --no-clone-bundle --no-tags -j2 --retry-fetches=3
           if [ ! -f tools/asuite/asuite.sh ]; then
             sed -i '\|^[[:space:]]*tools/asuite/asuite\.sh[[:space:]]*$|d' build/make/envsetup.sh
           fi
-          source build/envsetup.sh
-          lunch twrp_dew-ap2a-eng
-          mka vendorbootimage
 
-      - name: Show Build Output
+      - name: Download and verify HyperOS 4 stock images
+        run: python3 scripts/download-os4-images.py "$RUNNER_TEMP/os4-images"
+
+      - name: Build and repack OrangeFox
+        run: scripts/build-orangefox.sh "$RUNNER_TEMP/fox_14.1" "$RUNNER_TEMP/os4-images" "$RUNNER_TEMP/orangefox-out"
+
+      - name: Show build outputs
         if: always()
-        run: |
-          find /tmp/twrp/out/target/product -type f
+        run: find "$RUNNER_TEMP/orangefox-out" "$RUNNER_TEMP/fox_14.1/out/target/product/dew" -maxdepth 2 -type f -print 2>/dev/null || true
 
-      - name: Fix Permissions
-        if: always()
-        run: |
-          sudo chown -R runner:runner /tmp/twrp/out || true
-          sudo chmod -R a+rX /tmp/twrp/out || true
-
-      - name: Upload Artifacts
+      - name: Upload recovery image
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: twrp-dew
+          name: OrangeFox-dew-OS4.0.8.0-XBNMIXM
+          path: ${{ runner.temp }}/orangefox-out/OrangeFox-dew-OS4.0.8.0-XBNMIXM-vendor_boot.img
           if-no-files-found: warn
-          path: |
-            /tmp/twrp/out/target/product/dew/vendor_boot.img
-            /tmp/twrp/out/target/product/dew/vendorboot.img
-            /tmp/twrp/out/target/product/dew/boot.img
-            /tmp/twrp/out/target/product/dew/recovery.img
+          retention-days: 14

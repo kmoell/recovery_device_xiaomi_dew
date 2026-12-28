@@ -1,6 +1,9 @@
+#include <cstddef>
 #include <string>
-#include <android-base/properties.h>
+
 #include <android-base/logging.h>
+#include <android-base/properties.h>
+
 #define _REALLY_INCLUDE_SYS__SYSTEM_PROPERTIES_H_
 #include <sys/_system_properties.h>
 
@@ -8,25 +11,21 @@ using android::base::GetProperty;
 
 namespace {
 
-void property_override(const std::string& name, const std::string& value)
-{
-    size_t valuelen = value.size();
-
-    prop_info* pi = const_cast<prop_info*>(__system_property_find(name.c_str()));
-    if (pi != nullptr) {
-        __system_property_update(pi, value.c_str(), valuelen);
+void property_override(const std::string& name, const std::string& value) {
+    const std::size_t value_size = value.size();
+    auto* property = const_cast<prop_info*>(__system_property_find(name.c_str()));
+    if (property != nullptr) {
+        __system_property_update(property, value.c_str(), value_size);
+        return;
     }
-    else {
-        int rc = __system_property_add(name.c_str(), name.size(), value.c_str(), valuelen);
-        if (rc < 0) {
-            LOG(ERROR) << "property_set(\"" << name << "\", \"" << value << "\") failed: "
-                       << "__system_property_add failed";
-        }
+
+    if (__system_property_add(name.c_str(), name.size(), value.c_str(), value_size) < 0) {
+        LOG(ERROR) << "property_set(\"" << name << "\", \"" << value
+                   << "\") failed: __system_property_add failed";
     }
 }
 
-void model_property_override(const std::string& device, const std::string& model)
-{
+void model_property_override(const std::string& device, const std::string& model) {
     property_override("ro.product.device", device);
     property_override("ro.product.odm.device", device);
     property_override("ro.product.system.device", device);
@@ -52,10 +51,6 @@ void model_property_override(const std::string& device, const std::string& model
 
 void vendor_load_properties() {
     const std::string sku = GetProperty("ro.boot.product.hardware.sku", "");
-
-    // Use the configured model for SKUs without an explicit model mapping.
-    const std::string model = sku == "p15ae"
-            ? "Redmi 15C"
-            : GetProperty("ro.product.model", "Redmi 15C / POCO C85");
+    const std::string model = sku == "p15ape" || sku == "p15apg" ? "POCO C85" : "Redmi 15C";
     model_property_override("dew", model);
 }
