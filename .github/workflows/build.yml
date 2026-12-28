@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     env:
-      JOBS: 2
+      JOBS: 1
     steps:
       - name: Checkout device tree
         uses: actions/checkout@v4
