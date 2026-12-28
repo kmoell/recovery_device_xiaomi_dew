@@ -63,6 +63,7 @@ export BUILD_USERNAME=builder
 export BUILD_HOSTNAME=dew-orangefox
 
 cd "$source_root"
+set +u
 source build/envsetup.sh
 source "$device_tree/vendorsetup.sh"
 lunch twrp_dew-ap2a-eng
